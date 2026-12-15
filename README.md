@@ -3,12 +3,12 @@
 BOLA (Broken Object Level Authorization) is OWASP API Security #1. The user is authenticated, but
 nothing checks that *this* object belongs to *this* user's tenant. This repo contains:
 
-- **`vulnerable.py`:** an invoicing SaaS API with a correctly verified JWT, and eight
+- **`src/tenantapi/vulnerable.py`:** an invoicing SaaS API with a correctly verified JWT, and eight
   authorization flaws (B1–B8).
-- **`scanner.py`:** an automated BOLA scanner. It holds tokens for two tenants and attacks one
-  from the other.
-- **`secure.py`:** the same API with a layered fix. A single missed check in a handler can't leak
-  data.
+- **`src/tenantapi/scanner.py`:** an automated BOLA scanner. It holds tokens for two tenants and
+  attacks one from the other.
+- **`src/tenantapi/secure.py`:** the same API with a layered fix. A single missed check in a handler
+  can't leak data.
 - **`sql/rls.sql`:** Postgres row-level security as the last line of defence.
 
 ## Scan results
@@ -60,6 +60,30 @@ handler has a single code path, so the scanner's timing ratio drops to about 1. 
 this structurally rather than by timing: for a foreign id and a missing id, the handler executes
 the **same SQL statements** and returns **identical bytes**. Asserting on timing would be flaky.
 
+## Tech stack
+
+- **Python 3.11+** (CI uses 3.12)
+- **FastAPI** and **uvicorn**: the two APIs
+- **SQLAlchemy 2.0**: ORM, with session events for tenant scoping
+- **PyJWT**: token issuing and verification (HS256)
+- **SQLite** in memory for the demo; **Postgres** for `sql/rls.sql`
+- **pytest**, **httpx** and **ruff** for tests and lint
+- **GitHub Actions**: runs `ruff check src tests` and `pytest -q`
+
+## Project structure
+
+```
+src/tenantapi/
+  auth.py         JWT issuing and verification; the tenant is taken only from the token
+  models.py       Tenant, Project and Invoice models, the public-UUID ids, and the demo seed data
+  vulnerable.py   the API with flaws B1–B8
+  secure.py       the layered fix: tenant-scoped sessions, uniform 404s, RBAC, strict input models
+  scanner.py      the BOLA scanner that runs against either app
+sql/rls.sql       Postgres row-level security policies and composite foreign key
+tests/test_authz.py   9 tests: scanner results, legitimate use, RBAC, mass assignment, identical 404s, token forgery, ORM guard
+.github/workflows/ci.yml
+```
+
 ## Run it
 
 ```bash
@@ -73,3 +97,13 @@ uvicorn tenantapi.secure:app --port 8051
 The apps use SQLite in memory so the demo is self-contained. The ORM scoping works the same on
 Postgres. `rls.sql` is written for Postgres, but it wasn't run here: no Postgres instance was
 available, because Docker wasn't running.
+
+## Testing
+
+The test suite needs no server, Docker or Postgres. It runs the scanner against both apps in
+process, and the apps use in-memory SQLite. CI runs `ruff check src tests` and `pytest -q` on
+Python 3.12.
+
+## License
+
+MIT, as declared in `pyproject.toml`.
